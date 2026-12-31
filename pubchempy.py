@@ -478,7 +478,8 @@ def get_compounds(
     """Retrieve the specified compound records from PubChem.
 
     Args:
-        identifier: The compound identifier to use as a search query.
+        identifier: The compound identifier to use as a search query. A list of
+            names, SMILES, InChI or SDF identifiers is queried one at a time.
         namespace: The identifier type, one of cid, name, smiles, sdf, inchi,
             inchikey or formula.
         searchtype: The advanced search type, one of substructure,
@@ -491,8 +492,27 @@ def get_compounds(
         List of :class:`~pubchempy.Compound` objects, or a pandas DataFrame if
         ``as_dataframe=True``.
     """
-    results = get_json(identifier, namespace, searchtype=searchtype, **kwargs)
-    compounds = [Compound(r) for r in results["PC_Compounds"]] if results else []
+    if (
+        not isinstance(identifier, (str, int))
+        and bool(identifier)
+        and namespace in ("name", "smiles", "inchi", "sdf")
+        and searchtype is None
+    ):
+        # PubChem accepts only one identifier per request for these namespaces.
+        compounds = []
+        seen_cids = set()
+        for item in identifier:
+            results = get_json(item, namespace, **kwargs)
+            batch = [Compound(r) for r in results["PC_Compounds"]] if results else []
+            for compound in batch:
+                if compound.cid:
+                    if compound.cid in seen_cids:
+                        continue
+                    seen_cids.add(compound.cid)
+                compounds.append(compound)
+    else:
+        results = get_json(identifier, namespace, searchtype=searchtype, **kwargs)
+        compounds = [Compound(r) for r in results["PC_Compounds"]] if results else []
     if as_dataframe:
         return compounds_to_frame(compounds)
     return compounds
